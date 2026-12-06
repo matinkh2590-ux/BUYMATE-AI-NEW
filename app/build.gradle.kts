@@ -19,6 +19,8 @@ android {
     versionCode = 1
     versionName = "1.0"
 
+    buildConfigField("String", "TOROB_AUTHORIZED_API_URL", "\"\"")
+
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }
 

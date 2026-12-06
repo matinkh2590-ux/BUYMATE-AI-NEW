@@ -19,6 +19,7 @@ import com.example.data.model.ShoppingPriority
 import com.example.data.search.ProductSearchQuery
 import com.example.data.search.ProductSearchRepository
 import com.example.data.search.ProductSearchResult
+import com.example.data.search.SearchUnavailableReason
 import com.example.data.search.TorobUrlValidator
 import com.example.domain.ProductRankingEngine
 import kotlinx.coroutines.CancellationException
@@ -45,14 +46,18 @@ sealed interface LiveSearchUiState {
     data class Success(
         val rankedProducts: List<RankedProduct>,
         val priorityNoticeFa: String?,
+        val fewerThanThreeNoticeFa: String?,
         val sourceLabelFa: String,
         val torobWebUrl: String
     ) : LiveSearchUiState
+
     data class Unavailable(
         val userMessageFa: String,
         val technicalReasonFa: String,
         val torobWebUrl: String,
-        val isAuthorizationBlocked: Boolean
+        val effectiveQuery: String,
+        val isAuthorizationBlocked: Boolean,
+        val reason: SearchUnavailableReason
     ) : LiveSearchUiState
 }
 
@@ -63,6 +68,11 @@ sealed interface ComparisonAiUiState {
     data class Success(val text: String) : ComparisonAiUiState
     data class Error(val messageFa: String) : ComparisonAiUiState
 }
+
+data class ActiveTorobWebPage(
+    val url: String,
+    val titleFa: String
+)
 
 data class AssistantPreferencesState(
     val editableQuery: String = "",
@@ -131,9 +141,14 @@ class BuyMateViewModel(
     private val _searchState = MutableStateFlow<LiveSearchUiState>(LiveSearchUiState.Idle)
     val searchState: StateFlow<LiveSearchUiState> = _searchState.asStateFlow()
 
+    private val _activeWebPage = MutableStateFlow<ActiveTorobWebPage?>(null)
+    val activeWebPage: StateFlow<ActiveTorobWebPage?> = _activeWebPage.asStateFlow()
+
     private val _rawRetrievedProducts = MutableStateFlow<List<ProductListing>>(emptyList())
     private var lastSourceLabel: String = "ترب (Torob)"
     private var lastTorobWebUrl: String = ""
+    private var lastSearchIntent: ParsedShoppingIntent? = null
+    private var lastEffectiveQuery: String = ""
 
     private val _compareProducts = MutableStateFlow<List<ProductListing>>(emptyList())
     val compareProducts: StateFlow<List<ProductListing>> = _compareProducts.asStateFlow()
@@ -164,10 +179,20 @@ class BuyMateViewModel(
         _homeQueryInput.value = value
     }
 
+    fun openTorobWebPage(url: String, titleFa: String = "نتایج در ترب") {
+        val safeUrl = if (TorobUrlValidator.isSafeTorobOrExternalHttpsUrl(url)) {
+            url.trim()
+        } else {
+            TorobUrlValidator.buildTorobWebSearchUrl(_preferencesState.value.editableQuery.ifBlank { _homeQueryInput.value })
+        }
+        _activeWebPage.value = ActiveTorobWebPage(url = safeUrl, titleFa = titleFa)
+    }
+
     fun startSmartShopping(rawQuery: String) {
         val trimmed = rawQuery.trim()
         if (trimmed.isEmpty()) return
         _homeQueryInput.value = trimmed
+        searchJob?.cancel()
         _searchState.value = LiveSearchUiState.Idle
         _rawRetrievedProducts.value = emptyList()
         _preferencesState.value = AssistantPreferencesState(editableQuery = trimmed)
@@ -312,6 +337,9 @@ class BuyMateViewModel(
             assistantSummaryFa = ""
         )
 
+        lastSearchIntent = currentIntent
+        lastEffectiveQuery = effectiveQueryTerms
+
         searchJob?.cancel()
         searchJob = viewModelScope.launch {
             _searchState.value = LiveSearchUiState.Searching
@@ -336,11 +364,14 @@ class BuyMateViewModel(
                         products = result.products,
                         priority = prefs.selectedPriority,
                         minBudgetToman = minBudget,
-                        maxBudgetToman = maxBudget
+                        maxBudgetToman = maxBudget,
+                        intent = currentIntent,
+                        effectiveQuery = effectiveQueryTerms
                     )
                     _searchState.value = LiveSearchUiState.Success(
                         rankedProducts = ranking.rankedProducts,
                         priorityNoticeFa = ranking.priorityNoticeFa,
+                        fewerThanThreeNoticeFa = ranking.fewerThanThreeNoticeFa,
                         sourceLabelFa = result.sourceLabelFa,
                         torobWebUrl = result.torobWebUrl
                     )
@@ -360,7 +391,9 @@ class BuyMateViewModel(
                         userMessageFa = result.userMessageFa,
                         technicalReasonFa = result.technicalReasonFa,
                         torobWebUrl = result.torobWebUrl,
-                        isAuthorizationBlocked = result.isAuthorizationBlocked
+                        effectiveQuery = effectiveQueryTerms,
+                        isAuthorizationBlocked = result.isAuthorizationBlocked,
+                        reason = result.reason
                     )
                     localRepository.saveSearchHistory(
                         originalQuery = _homeQueryInput.value.ifBlank { baseQuery },
@@ -495,11 +528,14 @@ class BuyMateViewModel(
             products = currentProducts,
             priority = prefs.selectedPriority,
             minBudgetToman = minBudget,
-            maxBudgetToman = maxBudget
+            maxBudgetToman = maxBudget,
+            intent = lastSearchIntent,
+            effectiveQuery = lastEffectiveQuery
         )
         _searchState.value = LiveSearchUiState.Success(
             rankedProducts = ranking.rankedProducts,
             priorityNoticeFa = ranking.priorityNoticeFa,
+            fewerThanThreeNoticeFa = ranking.fewerThanThreeNoticeFa,
             sourceLabelFa = lastSourceLabel,
             torobWebUrl = lastTorobWebUrl
         )

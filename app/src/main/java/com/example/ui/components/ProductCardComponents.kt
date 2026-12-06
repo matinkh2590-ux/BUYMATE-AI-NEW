@@ -24,6 +24,7 @@ import androidx.compose.material.icons.filled.CompareArrows
 import androidx.compose.material.icons.filled.Favorite
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.filled.Verified
 import androidx.compose.material.icons.outlined.FavoriteBorder
 import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.ShoppingBag
@@ -50,9 +51,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.data.model.ProductAvailability
-import com.example.data.model.ProductListing
 import com.example.data.model.RankedProduct
+import com.example.data.model.RecommendationTier
 import com.example.data.search.TorobUrlValidator
+import com.example.ui.theme.BrandBlue
+import com.example.ui.theme.BrandBlueContainer
 import com.example.ui.theme.BrandSuccess
 import com.example.ui.theme.BrandSuccessContainer
 import com.example.ui.theme.BrandTealDeep
@@ -61,9 +64,9 @@ import com.example.ui.theme.BrandYellowContainer
 import com.example.util.PersianFormatters
 
 fun openValidatedExternalUrl(context: Context, url: String?) {
-    if (!TorobUrlValidator.isSafeExternalProductUrl(url)) return
+    if (!TorobUrlValidator.isSafeTorobOrExternalHttpsUrl(url)) return
     runCatching {
-        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url!!.trim())).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         }
         context.startActivity(intent)
@@ -79,10 +82,18 @@ fun RankedProductCard(
     onToggleFavorite: () -> Unit,
     onToggleCompare: () -> Unit,
     onSetPriceAlert: () -> Unit,
+    fallbackSearchUrl: String = "",
+    onOpenTorobUrl: ((String, String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val product = rankedProduct.product
     val context = LocalContext.current
+    val isMainTier = rankedProduct.tier == RecommendationTier.MAIN
+    val hasDirectProductUrl = TorobUrlValidator.isSafeExternalProductUrl(product.productUrl)
+    val effectiveTorobUrl = TorobUrlValidator.resolveProductOrSearchUrl(
+        productUrl = product.productUrl,
+        fallbackSearchUrl = fallbackSearchUrl.ifBlank { TorobUrlValidator.buildTorobWebSearchUrl(product.title) }
+    )
 
     Card(
         modifier = modifier
@@ -90,8 +101,15 @@ fun RankedProductCard(
             .testTag("product_card_${product.id}"),
         shape = MaterialTheme.shapes.large,
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline.copy(alpha = 0.45f))
+        elevation = CardDefaults.cardElevation(defaultElevation = if (isMainTier) 4.dp else 2.dp),
+        border = BorderStroke(
+            width = if (isMainTier) 1.5.dp else 1.dp,
+            color = if (isMainTier) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+            }
+        )
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
             Row(
@@ -101,14 +119,28 @@ fun RankedProductCard(
             ) {
                 Surface(
                     shape = RoundedCornerShape(10.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer
+                    color = if (isMainTier) MaterialTheme.colorScheme.primaryContainer else BrandBlueContainer
                 ) {
-                    Text(
-                        text = "رتبه ${PersianFormatters.formatNumber(rankedProduct.rank)}",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = BrandTealDeep,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        if (isMainTier) {
+                            Icon(
+                                imageVector = Icons.Filled.Verified,
+                                contentDescription = null,
+                                tint = BrandTealDeep,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                        Text(
+                            text = rankedProduct.tier?.titleFa
+                                ?: "رتبه ${PersianFormatters.formatNumber(rankedProduct.rank)}",
+                            style = MaterialTheme.typography.labelLarge,
+                            color = if (isMainTier) BrandTealDeep else BrandBlue
+                        )
+                    }
                 }
 
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -313,7 +345,7 @@ fun RankedProductCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "دلیل پیشنهاد: ${rankedProduct.explanationFa}",
+                    text = "دلیل انتخاب: ${rankedProduct.explanationFa}",
                     style = MaterialTheme.typography.bodySmall,
                     color = BrandTealDeep,
                     modifier = Modifier.padding(10.dp)
@@ -338,6 +370,15 @@ fun RankedProductCard(
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
+            }
+
+            if (!hasDirectProductUrl) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "لینک مستقیم این کالا ثبت نشده است؛ دکمه زیر صفحه جست‌وجوی تاییدشده ترب را باز می‌کند.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -374,10 +415,14 @@ fun RankedProductCard(
                     modifier = Modifier.testTag("compare_chip_${product.id}")
                 )
 
-                val hasValidUrl = TorobUrlValidator.isSafeExternalProductUrl(product.productUrl)
                 Button(
-                    onClick = { openValidatedExternalUrl(context, product.productUrl) },
-                    enabled = hasValidUrl,
+                    onClick = {
+                        if (onOpenTorobUrl != null) {
+                            onOpenTorobUrl(effectiveTorobUrl, product.title)
+                        } else {
+                            openValidatedExternalUrl(context, effectiveTorobUrl)
+                        }
+                    },
                     shape = MaterialTheme.shapes.small,
                     colors = ButtonDefaults.buttonColors(
                         containerColor = MaterialTheme.colorScheme.primary
@@ -393,7 +438,7 @@ fun RankedProductCard(
                     )
                     Spacer(modifier = Modifier.width(6.dp))
                     Text(
-                        text = if (hasValidUrl) "مشاهده محصول در ترب" else "لینک محصول در دسترس نیست",
+                        text = "مشاهده محصول در ترب",
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )

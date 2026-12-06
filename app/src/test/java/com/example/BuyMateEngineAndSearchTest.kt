@@ -3,23 +3,31 @@ package com.example
 import com.example.data.model.ParsedShoppingIntent
 import com.example.data.model.ProductAvailability
 import com.example.data.model.ProductListing
+import com.example.data.model.RecommendationTier
 import com.example.data.model.ShoppingPriority
 import com.example.data.search.AuthorizedProductDto
 import com.example.data.search.AuthorizedSearchResponseDto
 import com.example.data.search.AuthorizedTorobSearchApi
+import com.example.data.search.NetworkConnectivityChecker
 import com.example.data.search.ProductSearchQuery
 import com.example.data.search.ProductSearchResult
+import com.example.data.search.SearchUnavailableReason
 import com.example.data.search.TorobProductSearchRepository
 import com.example.data.search.TorobUrlValidator
 import com.example.domain.ProductRankingEngine
 import com.example.util.PersianFormatters
+import com.squareup.moshi.JsonDataException
 import kotlinx.coroutines.runBlocking
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.ResponseBody.Companion.toResponseBody
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import retrofit2.HttpException
+import retrofit2.Response
 
 class BuyMateEngineAndSearchTest {
 
@@ -67,6 +75,23 @@ class BuyMateEngineAndSearchTest {
         )
     )
 
+    private fun testIntent(query: String = "شلوار جین مردانه") = ParsedShoppingIntent(
+        originalQuery = query,
+        normalizedSearchQuery = query,
+        category = "پوشاک",
+        productType = "شلوار جین",
+        brand = null,
+        budgetMinToman = null,
+        budgetMaxToman = null,
+        color = null,
+        size = null,
+        material = null,
+        requiredSpecifications = emptyList(),
+        otherAttributes = emptyList(),
+        followUpQuestions = emptyList(),
+        assistantSummaryFa = ""
+    )
+
     @Test
     fun rankingChangesWhenPriorityChanges() {
         val lowestPrice = rankingEngine.rank(sampleProducts, ShoppingPriority.LOWEST_PRICE)
@@ -74,6 +99,46 @@ class BuyMateEngineAndSearchTest {
 
         assertEquals("cheap", lowestPrice.rankedProducts.first().product.id)
         assertEquals("quality", highestQuality.rankedProducts.first().product.id)
+        assertNull(lowestPrice.fewerThanThreeNoticeFa)
+    }
+
+    @Test
+    fun rankingSelectsExactlyThreeDiverseRecommendationsWhenFourOrMoreAvailable() {
+        val fourProducts = sampleProducts + ProductListing(
+            id = "extra",
+            title = "شلوار جین مردانه کلاسیک سرمه‌ای",
+            brand = "Koton",
+            currentPriceToman = 2_100_000L,
+            sellerName = "فروشگاه د",
+            rating = 4.6,
+            reviewCount = 60,
+            specifications = mapOf("جنس" to "کتان", "رنگ" to "سرمه‌ای"),
+            availability = ProductAvailability.AVAILABLE,
+            productUrl = "https://torob.com/p/extra"
+        )
+
+        val balanced = rankingEngine.rank(
+            products = fourProducts,
+            priority = ShoppingPriority.BALANCED,
+            intent = testIntent("شلوار جین مردانه سرمه‌ای"),
+            effectiveQuery = "شلوار جین مردانه سرمه‌ای"
+        )
+
+        assertEquals(3, balanced.rankedProducts.size)
+        assertEquals(RecommendationTier.MAIN, balanced.rankedProducts[0].tier)
+        assertEquals(RecommendationTier.ALTERNATIVE_1, balanced.rankedProducts[1].tier)
+        assertEquals(RecommendationTier.ALTERNATIVE_2, balanced.rankedProducts[2].tier)
+        assertEquals(3, balanced.rankedProducts.map { it.product.id }.distinct().size)
+        // Must not blindly select cheapest item as main balanced match
+        assertTrue(balanced.rankedProducts.first().product.id != "cheap")
+    }
+
+    @Test
+    fun rankingWithFewerThanThreeProductsExplainsLimitHonestly() {
+        val output = rankingEngine.rank(sampleProducts.take(2), ShoppingPriority.BALANCED)
+        assertEquals(2, output.rankedProducts.size)
+        assertNotNull(output.fewerThanThreeNoticeFa)
+        assertTrue(output.fewerThanThreeNoticeFa!!.contains("کمتر از ۳ مورد"))
     }
 
     @Test
@@ -85,43 +150,124 @@ class BuyMateEngineAndSearchTest {
     }
 
     @Test
-    fun urlValidatorRejectsUnsafeAndAcceptsHttps() {
+    fun urlValidatorRejectsUnsafeAndHomepageAndResolvesFallbackSearchUrl() {
         assertTrue(TorobUrlValidator.isSafeExternalProductUrl("https://torob.com/p/123"))
+        assertFalse(TorobUrlValidator.isSafeExternalProductUrl("https://torob.com/"))
         assertFalse(TorobUrlValidator.isSafeExternalProductUrl("http://torob.com/p/123"))
         assertFalse(TorobUrlValidator.isSafeExternalProductUrl("javascript:alert(1)"))
         assertFalse(TorobUrlValidator.isSafeExternalProductUrl("https://localhost/test"))
         assertFalse(TorobUrlValidator.isSafeExternalProductUrl("https://127.0.0.1/test"))
+
+        val searchUrl = TorobUrlValidator.buildTorobWebSearchUrl("هدفون بلوتوث")
+        assertEquals(searchUrl, TorobUrlValidator.resolveProductOrSearchUrl(null, searchUrl))
+        assertEquals(
+            "https://torob.com/p/123",
+            TorobUrlValidator.resolveProductOrSearchUrl("https://torob.com/p/123", searchUrl)
+        )
     }
 
     @Test
-    fun searchRepositoryWithoutAuthorizedGatewayReturnsUnavailableAndNoFakeProducts() = runBlocking {
-        val repo = TorobProductSearchRepository()
-        val intent = ParsedShoppingIntent(
-            originalQuery = "شلوار جین مردانه",
-            normalizedSearchQuery = "شلوار جین مردانه",
-            category = "پوشاک",
-            productType = "شلوار جین",
-            brand = null,
-            budgetMinToman = null,
-            budgetMaxToman = null,
-            color = null,
-            size = null,
-            material = null,
-            requiredSpecifications = emptyList(),
-            otherAttributes = emptyList(),
-            followUpQuestions = emptyList(),
-            assistantSummaryFa = ""
-        )
-
+    fun searchRepositoryWithoutAuthorizedGatewayReturnsDirectWebTransitionAndNoFakeProducts() = runBlocking {
+        val repo = TorobProductSearchRepository(defaultGatewayBaseUrl = "")
         val result = repo.searchProducts(
-            query = ProductSearchQuery(intent, "شلوار جین مردانه", null, null, emptyList()),
+            query = ProductSearchQuery(testIntent(), "شلوار جین مردانه", null, null, emptyList()),
             authorizedGatewayBaseUrl = null
         )
 
         assertTrue(result is ProductSearchResult.Unavailable)
         val unavailable = result as ProductSearchResult.Unavailable
         assertTrue(unavailable.isAuthorizationBlocked)
+        assertEquals(SearchUnavailableReason.DIRECT_WEB_REQUIRED, unavailable.reason)
         assertTrue(unavailable.torobWebUrl.startsWith("https://torob.com/search/?query="))
+    }
+
+    @Test
+    fun searchRepositoryOfflineReturnsMeaningfulPersianOfflineMessage() = runBlocking {
+        val offlineChecker = object : NetworkConnectivityChecker {
+            override fun isNetworkAvailable(): Boolean = false
+        }
+        val repo = TorobProductSearchRepository(connectivityChecker = offlineChecker)
+        val result = repo.searchProducts(
+            query = ProductSearchQuery(testIntent(), "گوشی سامسونگ", null, null, emptyList()),
+            authorizedGatewayBaseUrl = "https://partner.example.com/"
+        )
+
+        assertTrue(result is ProductSearchResult.Unavailable)
+        val unavailable = result as ProductSearchResult.Unavailable
+        assertEquals(SearchUnavailableReason.OFFLINE, unavailable.reason)
+        assertEquals(TorobProductSearchRepository.OFFLINE_MESSAGE_FA, unavailable.userMessageFa)
+    }
+
+    @Test
+    fun searchRepositoryRetriesOnTransient503AndSucceeds() = runBlocking {
+        var attempts = 0
+        val flakyApi = object : AuthorizedTorobSearchApi {
+            override suspend fun searchProducts(
+                query: String,
+                category: String?,
+                brand: String?,
+                minPriceToman: Long?,
+                maxPriceToman: Long?,
+                attributesCsv: String?
+            ): AuthorizedSearchResponseDto {
+                attempts++
+                if (attempts < 2) {
+                    val body = "unavailable".toResponseBody("text/plain".toMediaType())
+                    throw HttpException(Response.error<AuthorizedSearchResponseDto>(503, body))
+                }
+                return AuthorizedSearchResponseDto(
+                    source = "درگاه مجاز آزمایشی",
+                    products = listOf(
+                        AuthorizedProductDto(
+                            id = "p1",
+                            title = "گوشی سامسونگ A55",
+                            currentPriceToman = 19_500_000L,
+                            productUrl = "https://torob.com/p/a55"
+                        )
+                    )
+                )
+            }
+        }
+
+        val repo = TorobProductSearchRepository(
+            apiFactory = { flakyApi },
+            retryDelaysMs = listOf(10L, 10L)
+        )
+        val result = repo.searchProducts(
+            query = ProductSearchQuery(testIntent("گوشی سامسونگ"), "گوشی سامسونگ", null, null, emptyList()),
+            authorizedGatewayBaseUrl = "https://partner.example.com/"
+        )
+
+        assertEquals(2, attempts)
+        assertTrue(result is ProductSearchResult.Success)
+        assertEquals(1, (result as ProductSearchResult.Success).products.size)
+    }
+
+    @Test
+    fun searchRepositoryParseErrorReturnsMeaningfulPersianMessage() = runBlocking {
+        val brokenJsonApi = object : AuthorizedTorobSearchApi {
+            override suspend fun searchProducts(
+                query: String,
+                category: String?,
+                brand: String?,
+                minPriceToman: Long?,
+                maxPriceToman: Long?,
+                attributesCsv: String?
+            ): AuthorizedSearchResponseDto {
+                throw JsonDataException("Expected BEGIN_OBJECT")
+            }
+        }
+
+        val repo = TorobProductSearchRepository(apiFactory = { brokenJsonApi })
+        val result = repo.searchProducts(
+            query = ProductSearchQuery(testIntent(), "شلوار جین", null, null, emptyList()),
+            authorizedGatewayBaseUrl = "https://partner.example.com/"
+        )
+
+        assertTrue(result is ProductSearchResult.Unavailable)
+        val unavailable = result as ProductSearchResult.Unavailable
+        assertEquals(SearchUnavailableReason.PARSE_ERROR, unavailable.reason)
+        assertEquals(TorobProductSearchRepository.PARSE_ERROR_MESSAGE_FA, unavailable.userMessageFa)
     }
 
     @Test
@@ -143,7 +289,7 @@ class BuyMateEngineAndSearchTest {
                             title = "شلوار جین سرمه‌ای",
                             brand = null,
                             currentPriceToman = 1_500_000L,
-                            productUrl = "https://torob.com/p/1",
+                            productUrl = "https://torob.com/p/1?utm_source=test",
                             imageUrl = "http://insecure.example.com/img.jpg"
                         ),
                         AuthorizedProductDto(
@@ -159,25 +305,8 @@ class BuyMateEngineAndSearchTest {
         }
 
         val repo = TorobProductSearchRepository(apiFactory = { fakeApi })
-        val intent = ParsedShoppingIntent(
-            originalQuery = "شلوار جین",
-            normalizedSearchQuery = "شلوار جین",
-            category = null,
-            productType = null,
-            brand = null,
-            budgetMinToman = null,
-            budgetMaxToman = null,
-            color = null,
-            size = null,
-            material = null,
-            requiredSpecifications = emptyList(),
-            otherAttributes = emptyList(),
-            followUpQuestions = emptyList(),
-            assistantSummaryFa = ""
-        )
-
         val result = repo.searchProducts(
-            query = ProductSearchQuery(intent, "شلوار جین", null, null, emptyList()),
+            query = ProductSearchQuery(testIntent(), "شلوار جین", null, null, emptyList()),
             authorizedGatewayBaseUrl = "https://partner.example.com/"
         )
 
@@ -186,7 +315,7 @@ class BuyMateEngineAndSearchTest {
         assertEquals(1, success.products.size)
         assertNull(success.products.first().brand)
         assertNull(success.products.first().imageUrl)
-        assertEquals("https://torob.com/p/1", success.products.first().productUrl)
+        assertEquals("https://torob.com/p/1?utm_source=test", success.products.first().productUrl)
     }
 
     @Test

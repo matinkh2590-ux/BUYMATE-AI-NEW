@@ -54,7 +54,9 @@ import com.example.data.ai.configureAppCheck
 import com.example.data.local.AppPreferencesRepository
 import com.example.data.local.BuyMateDatabase
 import com.example.data.local.LocalPersistenceRepository
+import com.example.data.search.AndroidNetworkConnectivityChecker
 import com.example.data.search.TorobProductSearchRepository
+import com.example.data.search.TorobUrlValidator
 import com.example.domain.ProductRankingEngine
 import com.example.ui.BuyMateViewModel
 import com.example.ui.screens.AboutUsScreen
@@ -62,6 +64,7 @@ import com.example.ui.screens.AssistantSearchScreen
 import com.example.ui.screens.CompareScreen
 import com.example.ui.screens.HomeScreen
 import com.example.ui.screens.SavedAndHistoryScreen
+import com.example.ui.screens.TorobWebViewScreen
 import com.example.ui.theme.BuyMateTheme
 import com.example.util.PersianFormatters
 
@@ -71,6 +74,7 @@ object Routes {
     const val COMPARE = "compare"
     const val SAVED = "saved"
     const val ABOUT = "about"
+    const val TOROB_WEB = "torob_web"
 }
 
 private data class NavDestinationItem(
@@ -96,7 +100,9 @@ class MainActivity : ComponentActivity() {
                     val db = BuyMateDatabase.getInstance(context)
                     BuyMateViewModel.provideFactory(
                         aiAssistant = GeminiShoppingAssistant(),
-                        searchRepository = TorobProductSearchRepository(),
+                        searchRepository = TorobProductSearchRepository(
+                            connectivityChecker = AndroidNetworkConnectivityChecker(context)
+                        ),
                         rankingEngine = ProductRankingEngine(),
                         localRepository = LocalPersistenceRepository(
                             favoriteDao = db.favoriteProductDao(),
@@ -131,6 +137,7 @@ fun BuyMateRootApp(viewModel: BuyMateViewModel) {
     val searchHistory by viewModel.searchHistory.collectAsStateWithLifecycle()
     val priceAlerts by viewModel.priceAlerts.collectAsStateWithLifecycle()
     val authorizedGatewayUrl by viewModel.authorizedGatewayUrl.collectAsStateWithLifecycle()
+    val activeWebPage by viewModel.activeWebPage.collectAsStateWithLifecycle()
 
     val destinations = remember {
         listOf(
@@ -192,13 +199,14 @@ fun BuyMateRootApp(viewModel: BuyMateViewModel) {
                                     Routes.COMPARE -> "مقایسه محصولات"
                                     Routes.SAVED -> "ذخیره‌ها و تنظیمات"
                                     Routes.ABOUT -> "درباره ما"
+                                    Routes.TOROB_WEB -> activeWebPage?.titleFa ?: "مشاهده در ترب"
                                     else -> "BuyMate AI"
                                 },
                                 fontWeight = FontWeight.Bold
                             )
                         },
                         navigationIcon = {
-                            if (currentRoute == Routes.ABOUT) {
+                            if (currentRoute == Routes.ABOUT || currentRoute == Routes.TOROB_WEB) {
                                 IconButton(
                                     onClick = { navController.popBackStack() },
                                     modifier = Modifier.testTag("about_back_button")
@@ -217,7 +225,7 @@ fun BuyMateRootApp(viewModel: BuyMateViewModel) {
                     )
                 },
                 bottomBar = {
-                    if (!useNavRail && currentRoute != Routes.ABOUT) {
+                    if (!useNavRail && currentRoute != Routes.ABOUT && currentRoute != Routes.TOROB_WEB) {
                         NavigationBar(
                             containerColor = MaterialTheme.colorScheme.surface
                         ) {
@@ -295,7 +303,11 @@ fun BuyMateRootApp(viewModel: BuyMateViewModel) {
                             onToggleFavorite = viewModel::toggleFavorite,
                             onToggleCompare = viewModel::toggleCompareSelection,
                             onSavePriceAlert = viewModel::savePriceAlert,
-                            onOpenCompareTab = { navigateToTab(Routes.COMPARE) }
+                            onOpenCompareTab = { navigateToTab(Routes.COMPARE) },
+                            onOpenTorobUrl = { url, title ->
+                                viewModel.openTorobWebPage(url, title)
+                                navController.navigate(Routes.TOROB_WEB)
+                            }
                         )
                     }
 
@@ -327,12 +339,27 @@ fun BuyMateRootApp(viewModel: BuyMateViewModel) {
                             onClearAllHistory = viewModel::clearAllHistory,
                             onDeletePriceAlert = viewModel::deletePriceAlert,
                             onSaveGatewayUrl = viewModel::saveAuthorizedGatewayUrl,
-                            onOpenAboutUs = { navController.navigate(Routes.ABOUT) }
+                            onOpenAboutUs = { navController.navigate(Routes.ABOUT) },
+                            onOpenTorobUrl = { url, title ->
+                                viewModel.openTorobWebPage(url, title)
+                                navController.navigate(Routes.TOROB_WEB)
+                            }
                         )
                     }
 
                     composable(Routes.ABOUT) {
                         AboutUsScreen()
+                    }
+
+                    composable(Routes.TOROB_WEB) {
+                        val page = activeWebPage ?: com.example.ui.ActiveTorobWebPage(
+                            url = TorobUrlValidator.buildTorobWebSearchUrl(homeQuery.ifBlank { "محصول" }),
+                            titleFa = "جست‌وجو در ترب"
+                        )
+                        TorobWebViewScreen(
+                            webPage = page,
+                            onNavigateBack = { navController.popBackStack() }
+                        )
                     }
                 }
             }

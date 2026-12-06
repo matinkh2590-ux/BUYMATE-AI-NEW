@@ -159,10 +159,11 @@ class ExampleRobolectricTest {
         composeTestRule.onNodeWithTag("search_unavailable_card").assertIsDisplayed()
         composeTestRule.onNodeWithText(TorobProductSearchRepository.DEFAULT_UNAVAILABLE_MESSAGE_FA)
             .assertIsDisplayed()
+        composeTestRule.onNodeWithTag("open_torob_in_app_button").assertIsDisplayed()
     }
 
     @Test
-    fun fullAuthorizedFlow_displaysProductsAllowsFavoriteCompareAndRerank() {
+    fun fullAuthorizedFlow_displaysThreeTiersAllowsFavoriteCompareAndRerank() {
         val fakeSearchRepo = object : ProductSearchRepository {
             override suspend fun searchProducts(
                 query: ProductSearchQuery,
@@ -193,6 +194,18 @@ class ExampleRobolectricTest {
                             specifications = mapOf("جنس" to "دنیم اصل", "فیت" to "اسلیم"),
                             availability = ProductAvailability.AVAILABLE,
                             productUrl = "https://torob.com/p/jean_2"
+                        ),
+                        ProductListing(
+                            id = "jean_3",
+                            title = "شلوار جین مردانه روزمره زغالی",
+                            brand = "JeansWest",
+                            currentPriceToman = 1_950_000L,
+                            sellerName = "فروشگاه پوشاک مدرن",
+                            rating = 4.5,
+                            reviewCount = 64,
+                            specifications = mapOf("جنس" to "کتان ضخیم"),
+                            availability = ProductAvailability.AVAILABLE,
+                            productUrl = null
                         )
                     ),
                     sourceLabelFa = "درگاه مجاز آزمایشی",
@@ -229,6 +242,23 @@ class ExampleRobolectricTest {
             .performScrollToNode(hasTestTag("confirm_and_search_button"))
         composeTestRule.onNodeWithTag("confirm_and_search_button").performClick()
         composeTestRule.waitForIdle()
+
+        composeTestRule.onNodeWithTag("assistant_lazy_column")
+            .performScrollToNode(hasTestTag("tier_section_MAIN"))
+        composeTestRule.onNodeWithTag("tier_section_MAIN").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("assistant_lazy_column")
+            .performScrollToNode(hasTestTag("tier_section_ALTERNATIVE_1"))
+        composeTestRule.onNodeWithTag("tier_section_ALTERNATIVE_1").assertIsDisplayed()
+
+        composeTestRule.onNodeWithTag("assistant_lazy_column")
+            .performScrollToNode(hasTestTag("tier_section_ALTERNATIVE_2"))
+        composeTestRule.onNodeWithTag("tier_section_ALTERNATIVE_2").assertIsDisplayed()
+
+        // Even jean_3 (without direct productUrl) must keep its functional Torob button enabled
+        composeTestRule.onNodeWithTag("assistant_lazy_column")
+            .performScrollToNode(hasTestTag("open_torob_button_jean_3"))
+        composeTestRule.onNodeWithTag("open_torob_button_jean_3").assertIsEnabled()
 
         composeTestRule.onNodeWithTag("assistant_lazy_column")
             .performScrollToNode(hasTestTag("product_card_jean_1"))

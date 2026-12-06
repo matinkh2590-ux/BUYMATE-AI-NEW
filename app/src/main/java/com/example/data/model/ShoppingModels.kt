@@ -89,12 +89,31 @@ data class ProductListing(
     val lastUpdatedIso: String? = null
 )
 
+enum class RecommendationTier(
+    val titleFa: String,
+    val subtitleFa: String
+) {
+    MAIN(
+        titleFa = "پیشنهاد اصلی",
+        subtitleFa = "بهترین تطابق کلی با نیاز و اولویت شما"
+    ),
+    ALTERNATIVE_1(
+        titleFa = "پیشنهاد جایگزین اول",
+        subtitleFa = "گزینه جایگزین قوی از نظر قیمت، کیفیت یا مشخصات"
+    ),
+    ALTERNATIVE_2(
+        titleFa = "پیشنهاد جایگزین دوم",
+        subtitleFa = "یک جایگزین متمایز و مرتبط با درخواست شما"
+    )
+}
+
 data class RankedProduct(
     val product: ProductListing,
     val rank: Int,
     val score: Double,
     val explanationFa: String,
-    val unverifiedMetricsNoteFa: String? = null
+    val unverifiedMetricsNoteFa: String? = null,
+    val tier: RecommendationTier? = null
 )
 
 data class PopularCategory(

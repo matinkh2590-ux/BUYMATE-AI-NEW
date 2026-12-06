@@ -28,8 +28,10 @@ import androidx.compose.material.icons.automirrored.filled.OpenInNew
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.outlined.Info
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -60,12 +62,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.data.model.BudgetRange
 import com.example.data.model.ProductListing
+import com.example.data.model.RecommendationTier
 import com.example.data.model.ShoppingPriority
+import com.example.data.search.SearchUnavailableReason
 import com.example.ui.AiAnalysisUiState
 import com.example.ui.AssistantPreferencesState
 import com.example.ui.LiveSearchUiState
 import com.example.ui.components.RankedProductCard
 import com.example.ui.components.openValidatedExternalUrl
+import com.example.ui.theme.BrandBlue
+import com.example.ui.theme.BrandBlueContainer
 import com.example.ui.theme.BrandTealDeep
 import com.example.util.PersianFormatters
 
@@ -95,6 +101,7 @@ fun AssistantSearchScreen(
     onToggleCompare: (ProductListing) -> Unit,
     onSavePriceAlert: (ProductListing, Long) -> Unit,
     onOpenCompareTab: () -> Unit,
+    onOpenTorobUrl: (String, String) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -194,7 +201,7 @@ fun AssistantSearchScreen(
                                         style = MaterialTheme.typography.titleSmall
                                     )
                                     Text(
-                                        text = "دریافت قیمت، فروشنده، اعتبارسنجی لینک و مرتب‌سازی بر اساس اولویت شما",
+                                        text = "بررسی اتصال، دریافت نتایج معتبر، اعتبارسنجی لینک و انتخاب ۳ پیشنهاد برتر",
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
@@ -206,10 +213,18 @@ fun AssistantSearchScreen(
 
                 is LiveSearchUiState.Unavailable -> {
                     item {
+                        val isDirectWebMode = searchState.reason == SearchUnavailableReason.DIRECT_WEB_REQUIRED
                         Card(
                             shape = MaterialTheme.shapes.large,
                             colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
+                            border = BorderStroke(
+                                width = 1.2.dp,
+                                color = if (isDirectWebMode) {
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.5f)
+                                } else {
+                                    MaterialTheme.colorScheme.error.copy(alpha = 0.45f)
+                                }
+                            ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("search_unavailable_card")
@@ -223,39 +238,63 @@ fun AssistantSearchScreen(
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Filled.ErrorOutline,
+                                        imageVector = if (isDirectWebMode) Icons.Filled.Language else Icons.Filled.ErrorOutline,
                                         contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.error
+                                        tint = if (isDirectWebMode) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.error
                                     )
                                     Text(
-                                        text = searchState.userMessageFa,
+                                        text = if (isDirectWebMode) {
+                                            "مشاهده مستقیم نتایج واقعی در ترب"
+                                        } else {
+                                            "خطا در دریافت نتایج جست‌وجو"
+                                        },
                                         style = MaterialTheme.typography.titleSmall,
-                                        color = MaterialTheme.colorScheme.error
+                                        color = if (isDirectWebMode) BrandTealDeep else MaterialTheme.colorScheme.error
                                     )
                                 }
 
-                                TextButton(
-                                    onClick = { showTechnicalBlockerDetails = !showTechnicalBlockerDetails },
-                                    modifier = Modifier.testTag("toggle_blocker_details_button")
-                                ) {
-                                    Text(
-                                        if (showTechnicalBlockerDetails) "بستن جزئیات فنی اتصال به ترب"
-                                        else "چرا جست‌وجوی مستقیم ترب متوقف شده است؟"
-                                    )
-                                }
+                                Text(
+                                    text = searchState.userMessageFa,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
 
-                                AnimatedVisibility(visible = showTechnicalBlockerDetails) {
+                                if (searchState.effectiveQuery.isNotBlank()) {
                                     Surface(
                                         shape = MaterialTheme.shapes.small,
-                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                                         modifier = Modifier.fillMaxWidth()
                                     ) {
                                         Text(
-                                            text = searchState.technicalReasonFa,
+                                            text = "عبارت جست‌وجوی آماده‌شده: «${searchState.effectiveQuery}»",
                                             style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                            modifier = Modifier.padding(12.dp)
+                                            color = BrandTealDeep,
+                                            modifier = Modifier.padding(10.dp)
                                         )
+                                    }
+                                }
+
+                                if (isDirectWebMode) {
+                                    Button(
+                                        onClick = {
+                                            onOpenTorobUrl(
+                                                searchState.torobWebUrl,
+                                                "نتایج ترب: ${searchState.effectiveQuery}"
+                                            )
+                                        },
+                                        shape = MaterialTheme.shapes.medium,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("open_torob_in_app_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Filled.Search,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Text("باز کردن نتایج واقعی ترب در برنامه")
                                     }
                                 }
 
@@ -279,7 +318,7 @@ fun AssistantSearchScreen(
                                         Text("تلاش مجدد")
                                     }
 
-                                    Button(
+                                    OutlinedButton(
                                         onClick = { openValidatedExternalUrl(context, searchState.torobWebUrl) },
                                         shape = MaterialTheme.shapes.small,
                                         modifier = Modifier
@@ -292,7 +331,32 @@ fun AssistantSearchScreen(
                                             modifier = Modifier.size(18.dp)
                                         )
                                         Spacer(modifier = Modifier.width(6.dp))
-                                        Text("مشاهده در وب ترب")
+                                        Text("باز کردن در مرورگر")
+                                    }
+                                }
+
+                                TextButton(
+                                    onClick = { showTechnicalBlockerDetails = !showTechnicalBlockerDetails },
+                                    modifier = Modifier.testTag("toggle_blocker_details_button")
+                                ) {
+                                    Text(
+                                        if (showTechnicalBlockerDetails) "بستن جزئیات فنی اتصال به ترب"
+                                        else "جزئیات فنی محدودیت استخراج خودکار از ترب"
+                                    )
+                                }
+
+                                AnimatedVisibility(visible = showTechnicalBlockerDetails) {
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = MaterialTheme.colorScheme.surfaceVariant,
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        Text(
+                                            text = searchState.technicalReasonFa,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            modifier = Modifier.padding(12.dp)
+                                        )
                                     }
                                 }
                             }
@@ -317,7 +381,7 @@ fun AssistantSearchScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "${PersianFormatters.formatNumber(searchState.rankedProducts.size)} محصول واقعی از ${searchState.sourceLabelFa}",
+                                        text = "${PersianFormatters.formatNumber(searchState.rankedProducts.size)} پیشنهاد منتخب از ${searchState.sourceLabelFa}",
                                         style = MaterialTheme.typography.titleSmall,
                                         color = BrandTealDeep
                                     )
@@ -354,6 +418,34 @@ fun AssistantSearchScreen(
                                         color = MaterialTheme.colorScheme.error
                                     )
                                 }
+
+                                searchState.fewerThanThreeNoticeFa?.let { fewerNotice ->
+                                    Surface(
+                                        shape = MaterialTheme.shapes.small,
+                                        color = BrandBlueContainer,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("fewer_than_three_notice")
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.padding(10.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Info,
+                                                contentDescription = null,
+                                                tint = BrandBlue,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = fewerNotice,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = BrandBlue
+                                            )
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -362,17 +454,27 @@ fun AssistantSearchScreen(
                         items = searchState.rankedProducts,
                         key = { it.product.id }
                     ) { ranked ->
-                        RankedProductCard(
-                            rankedProduct = ranked,
-                            isFavorite = favoriteIds.contains(ranked.product.id),
-                            isSelectedForCompare = compareIds.contains(ranked.product.id),
-                            onToggleFavorite = { onToggleFavorite(ranked.product) },
-                            onToggleCompare = { onToggleCompare(ranked.product) },
-                            onSetPriceAlert = {
-                                alertTargetProduct = ranked.product
-                                alertPriceInput = ranked.product.currentPriceToman?.toString().orEmpty()
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val tier = ranked.tier ?: when (ranked.rank) {
+                                1 -> RecommendationTier.MAIN
+                                2 -> RecommendationTier.ALTERNATIVE_1
+                                else -> RecommendationTier.ALTERNATIVE_2
                             }
-                        )
+                            RecommendationSectionHeader(tier = tier)
+                            RankedProductCard(
+                                rankedProduct = ranked.copy(tier = tier),
+                                isFavorite = favoriteIds.contains(ranked.product.id),
+                                isSelectedForCompare = compareIds.contains(ranked.product.id),
+                                onToggleFavorite = { onToggleFavorite(ranked.product) },
+                                onToggleCompare = { onToggleCompare(ranked.product) },
+                                onSetPriceAlert = {
+                                    alertTargetProduct = ranked.product
+                                    alertPriceInput = ranked.product.currentPriceToman?.toString().orEmpty()
+                                },
+                                fallbackSearchUrl = searchState.torobWebUrl,
+                                onOpenTorobUrl = onOpenTorobUrl
+                            )
+                        }
                     }
                 }
             }
@@ -425,6 +527,33 @@ fun AssistantSearchScreen(
                     Text("انصراف")
                 }
             }
+        )
+    }
+}
+
+@Composable
+private fun RecommendationSectionHeader(tier: RecommendationTier) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 4.dp)
+            .testTag("tier_section_${tier.name}"),
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = tier.titleFa,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (tier == RecommendationTier.MAIN) {
+                BrandTealDeep
+            } else {
+                MaterialTheme.colorScheme.onBackground
+            }
+        )
+        Text(
+            text = tier.subtitleFa,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

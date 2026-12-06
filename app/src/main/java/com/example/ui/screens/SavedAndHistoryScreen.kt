@@ -79,6 +79,7 @@ fun SavedAndHistoryScreen(
     onDeletePriceAlert: (Long) -> Unit,
     onSaveGatewayUrl: (String) -> Boolean,
     onOpenAboutUs: () -> Unit,
+    onOpenTorobUrl: ((String, String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     var selectedTab by rememberSaveable { mutableIntStateOf(0) }
@@ -121,7 +122,8 @@ fun SavedAndHistoryScreen(
                     favorites = favorites,
                     compareIds = compareIds,
                     onRemoveFavorite = onRemoveFavorite,
-                    onToggleCompare = onToggleCompare
+                    onToggleCompare = onToggleCompare,
+                    onOpenTorobUrl = onOpenTorobUrl
                 )
 
                 1 -> HistoryTab(
@@ -151,7 +153,8 @@ private fun FavoritesTab(
     favorites: List<ProductListing>,
     compareIds: Set<String>,
     onRemoveFavorite: (String) -> Unit,
-    onToggleCompare: (ProductListing) -> Unit
+    onToggleCompare: (ProductListing) -> Unit,
+    onOpenTorobUrl: ((String, String) -> Unit)? = null
 ) {
     val context = LocalContext.current
     if (favorites.isEmpty()) {
@@ -216,10 +219,18 @@ private fun FavoritesTab(
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(if (compareIds.contains(product.id)) "حذف مقایسه" else "افزودن به مقایسه")
                         }
-                        val validUrl = TorobUrlValidator.isSafeExternalProductUrl(product.productUrl)
+                        val targetUrl = TorobUrlValidator.resolveProductOrSearchUrl(
+                            productUrl = product.productUrl,
+                            fallbackSearchUrl = TorobUrlValidator.buildTorobWebSearchUrl(product.title)
+                        )
                         Button(
-                            onClick = { openValidatedExternalUrl(context, product.productUrl) },
-                            enabled = validUrl,
+                            onClick = {
+                                if (onOpenTorobUrl != null) {
+                                    onOpenTorobUrl(targetUrl, product.title)
+                                } else {
+                                    openValidatedExternalUrl(context, targetUrl)
+                                }
+                            },
                             modifier = Modifier.weight(1f)
                         ) {
                             Icon(Icons.AutoMirrored.Filled.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))

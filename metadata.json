@@ -1,0 +1,8 @@
+{
+  "name": "Remix BuyMate AI",
+  "description": "Persian intelligent shopping assistant powered by Gemini AI with transparent product ranking and local persistence.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

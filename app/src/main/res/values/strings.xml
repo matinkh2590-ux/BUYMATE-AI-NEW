@@ -1,0 +1,13 @@
+<resources>
+    <string name="app_name">BuyMate AI</string>
+    <string name="brand_tagline">هوشمندانه خرید کنید!</string>
+    <string name="home_greeting">سلام! امروز دنبال چه محصولی هستید؟</string>
+    <string name="searching_torob">در حال جست‌وجوی محصولات واقعی در ترب...</string>
+    <string name="torob_unavailable">در حال حاضر امکان دریافت اطلاعات از ترب وجود ندارد. لطفاً بعداً دوباره تلاش کنید.</string>
+    <string name="view_product_in_torob">مشاهده محصول در ترب</string>
+    <string name="about_us_title">درباره ما</string>
+    <string name="about_app_description">BuyMate AI یک دستیار هوشمند خرید است که با استفاده از هوش مصنوعی به شما کمک می‌کند محصولات موردنظرتان را راحت‌تر پیدا و مقایسه کنید. کافی است نیاز خود را بیان کنید تا محصولات مرتبط را بر اساس معیارهایی مانند قیمت، کیفیت و ارزش خرید بررسی کرده و بهترین گزینه‌های موجود را به شما معرفی کنیم.\n\nهدف ما ساده‌تر کردن فرایند خرید، صرفه‌جویی در زمان و کمک به انتخابی آگاهانه‌تر است.</string>
+    <string name="about_developer_label">توسعه‌دهنده</string>
+    <string name="about_developer_name">متین خضری</string>
+    <string name="about_version_label">نسخه فعلی برنامه</string>
+</resources>

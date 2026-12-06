@@ -37,7 +37,14 @@ jobs:
             echo "Android sdkmanager was not found under $ANDROID_HOME"
             exit 1
           fi
+          set +o pipefail
           yes | "$SDKMANAGER" --licenses >/dev/null
+          license_status=${PIPESTATUS[1]}
+          set -o pipefail
+          if [ "$license_status" -ne 0 ]; then
+            echo "Android SDK license acceptance failed with exit code $license_status"
+            exit "$license_status"
+          fi
           "$SDKMANAGER" --install "platform-tools" "platforms;android-36" "build-tools;36.0.0"
 
       - name: Create debug signing key
